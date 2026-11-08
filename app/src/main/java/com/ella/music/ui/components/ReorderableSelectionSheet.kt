@@ -34,16 +34,12 @@ import androidx.compose.ui.unit.sp
 import com.ella.music.R
 import com.ella.music.ui.playlist.ImmediateOrLongPressDragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Check
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 data class ReorderableSelectionItem(
@@ -71,7 +67,7 @@ fun XiaomiCircleCheckbox(
     ) {
         if (checked) {
             Icon(
-                imageVector = MiuixIcons.Basic.Check,
+                imageVector = EllaIcons.Ok,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(16.dp)
@@ -88,10 +84,12 @@ fun ReorderableSelectionSheet(
     items: List<ReorderableSelectionItem>,
     defaultItems: List<ReorderableSelectionItem>? = null,
     maxSelectCount: Int? = null,
+    minSelectCount: Int? = null,
     onExceedMaxSelect: (() -> Unit)? = null,
     onDismissRequest: () -> Unit,
     onSave: (List<ReorderableSelectionItem>) -> Unit,
-    onReset: (() -> Unit)? = null
+    onReset: (() -> Unit)? = null,
+    footerContent: (@Composable (List<ReorderableSelectionItem>) -> Unit)? = null
 ) {
     if (!show) return
 
@@ -106,77 +104,76 @@ fun ReorderableSelectionSheet(
 
     fun toggleItem(id: String) {
         val item = localItems.firstOrNull { it.id == id } ?: return
-        if (!item.enabled && maxSelectCount != null && localItems.count { it.enabled } >= maxSelectCount) onExceedMaxSelect?.invoke()
-        else localItems = localItems.map { if (it.id == id) it.copy(enabled = !it.enabled) else it }
+        if (!item.enabled && maxSelectCount != null && localItems.count { it.enabled } >= maxSelectCount) {
+            onExceedMaxSelect?.invoke()
+        } else if (item.enabled && minSelectCount != null && localItems.count { it.enabled } <= minSelectCount) {
+            return
+        } else {
+            localItems = localItems.map { if (it.id == id) it.copy(enabled = !it.enabled) else it }
+        }
+    }
+
+    fun applySelection(requested: Set<String>) {
+        if (minSelectCount != null && requested.size < minSelectCount) return
+        val allowed = if (maxSelectCount == null) requested else requested.take(maxSelectCount.coerceAtLeast(0)).toSet()
+        localItems = localItems.map { it.copy(enabled = it.id in allowed) }
     }
 
     EllaMiuixBottomSheet(
         show = show,
-        title = null,
+        title = title,
         enableNestedScroll = false,
-        onDismissRequest = onDismissRequest
+        onDismissRequest = onDismissRequest,
+        // Header slots give the buttons the demo's scroll-linked glass circles + blur band.
+        startAction = {
+            GlassIconButton(onClick = onDismissRequest) {
+                Icon(
+                    imageVector = EllaIcons.Close,
+                    contentDescription = stringResource(R.string.common_cancel),
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        },
+        endAction = {
+            GlassIconButton(
+                onClick = {
+                    onSave(localItems)
+                    onDismissRequest()
+                }
+            ) {
+                Icon(
+                    imageVector = EllaIcons.Ok,
+                    contentDescription = stringResource(R.string.common_save),
+                    tint = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        },
+        headerBottomContent = {
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp)
         ) {
-            // Header: Close / Title + Subtitle / Save
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onDismissRequest) {
-                    Icon(
-                        imageVector = MiuixIcons.Regular.Close,
-                        contentDescription = stringResource(R.string.common_cancel),
-                        tint = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = title,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onSurface
-                    )
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        onSave(localItems)
-                        onDismissRequest()
-                    }
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Regular.Ok,
-                        contentDescription = stringResource(R.string.common_save),
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 InvertSelectionButton({
                     val selected = localItems.filter { it.enabled }.mapTo(linkedSetOf()) { it.id }
                     val inverted = invertedSelection(localItems.map { it.id }, selected, maxSelectCount)
-                    localItems = localItems.map { it.copy(enabled = it.id in inverted) }
+                    if (minSelectCount == null || inverted.size >= minSelectCount) {
+                        localItems = localItems.map { it.copy(enabled = it.id in inverted) }
+                    }
                 })
             }
             LazyColumn(
@@ -185,10 +182,8 @@ fun ReorderableSelectionSheet(
                     .weight(1f, fill = false)
                     .dragSelectList(listState, true, remember(localItems) { localItems.map { it.id } },
                         localItems.filter { it.enabled }.mapTo(linkedSetOf()) { it.id },
-                        onSelectionChange = { requested ->
-                            val allowed = if (maxSelectCount == null) requested else requested.take(maxSelectCount.coerceAtLeast(0)).toSet()
-                            localItems = localItems.map { it.copy(enabled = it.id in allowed) }
-                        }, onToggle = ::toggleItem, excludedStartWidth = 64.dp),
+                        onSelectionChange = ::applySelection,
+                        onToggle = ::toggleItem, excludedStartWidth = 64.dp),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -208,7 +203,7 @@ fun ReorderableSelectionSheet(
                     item(key = "restore-default-order") {
                         Column {
                             Spacer(modifier = Modifier.height(2.dp))
-                            Card(
+                            GlassCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(
@@ -218,9 +213,8 @@ fun ReorderableSelectionSheet(
                                         if (defaultItems != null) localItems = defaultItems
                                         onReset?.invoke()
                                     },
-                                cornerRadius = 16.dp,
                                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                                colors = CardDefaults.defaultColors(color = cardColor)
+                                colors = GlassCardDefaults.colors()
                             ) {
                                 Text(
                                     text = stringResource(R.string.common_restore),
@@ -230,6 +224,12 @@ fun ReorderableSelectionSheet(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (footerContent != null) {
+                    item(key = "footer-content") {
+                        footerContent(localItems)
                     }
                 }
 
@@ -249,17 +249,10 @@ private fun ReorderableSelectionCard(
     dragHandleModifier: Modifier,
     onToggle: () -> Unit
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        colors = CardDefaults.defaultColors(
-            color = if (isDragging) {
-                MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-            } else {
-                cardColor
-            }
-        )
+        colors = GlassCardDefaults.colors()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

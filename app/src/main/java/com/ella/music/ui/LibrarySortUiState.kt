@@ -34,12 +34,27 @@ object LibrarySortUiState {
     var pendingPlaylistListSortIndex by mutableStateOf<Int?>(null)
 
     var randomSortSeed by mutableIntStateOf(SettingsManager.DEFAULT_RANDOM_SORT_SEED)
+        private set
 
+    /**
+     * 生成一个新的随机排序种子，写入进程级单例并返回。
+     *
+     * 注意：本函数会改变所有"随机"排序列表的显示顺序，只能由用户显式的
+     * "重新随机"操作调用（排序菜单中的随机条目 / 重新随机按钮），不能在
+     * "随机播放全部"等播放操作中调用——否则播放会连带重排正在显示的列表（#815）。
+     */
     fun reshuffleRandomSort(): Int {
         val seed = kotlin.random.Random.nextInt()
         randomSortSeed = seed
         return seed
     }
+
+    /**
+     * 为"随机播放全部"生成一份独立的播放顺序，不触碰 [randomSortSeed]，
+     * 因此不会影响任何列表当前的显示顺序（#815）。
+     */
+    fun songsInRandomPlayOrder(songs: List<com.ella.music.data.model.Song>): List<com.ella.music.data.model.Song> =
+        songs.shuffled(kotlin.random.Random(kotlin.random.Random.nextInt()))
 
     fun randomizedSongs(
         songs: List<com.ella.music.data.model.Song>,
@@ -79,7 +94,12 @@ object LibrarySortUiState {
         playlistListSortIndex = settingsManager.playlistListSortIndex.first()
         playlistCustomOrderIds = settingsManager.playlistCustomOrder.first()
         pendingPlaylistListSortIndex = null
+        // #815: 随机排序的种子持久化在 DataStore 中，进程重启后若直接沿用，列表会一直
+        // 保留上次的随机顺序。这里先读出存储值让单例与持久层一致，再为本次进程生成新种子
+        // 并写回：每次冷启动都得到一份新的随机顺序，而同一次进程内导航切页不会重排
+        // （种子只在 warmUp 和用户显式"重新随机"时变化）。
         randomSortSeed = settingsManager.randomSortSeed.first()
+        runCatching { reshuffleRandomSort().let { settingsManager.setRandomSortSeed(it) } }
         metadataCategoryTypes.forEach { type ->
             metadataCategorySortIndices[type] = settingsManager.metadataCategorySortIndex(type).first()
             metadataCategoryDetailSongSortIndices[type] = settingsManager.metadataCategoryDetailSongSortIndex(type).first()
@@ -105,5 +125,5 @@ object LibrarySortUiState {
         metadataCategoryDetailAlbumSortIndices[type] = index.coerceAtLeast(0)
     }
 
-    private val metadataCategoryTypes = listOf("folder", "genre", "year", "composer", "arranger", "lyricist")
+    private val metadataCategoryTypes = listOf("folder", "genre", "year", "composer", "arranger", "lyricist", "producer")
 }
